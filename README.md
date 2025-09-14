@@ -62,8 +62,17 @@ DATABASE_URL="postgres://postgres:[password]@db.[project-ref].supabase.co:5432/p
 # OpenRouter API Key - Get this from https://openrouter.ai/keys
 OPENROUTER_API_KEY="sk-or-v1-..."
 
+# JWT Secret - Generate a secure random string for production
+JWT_SECRET="your-super-secret-jwt-key-change-in-production"
+
 # Next.js Environment
 NEXT_PUBLIC_APP_ENV="development"
+```
+
+**Security Note**: Generate a secure JWT secret for production:
+```bash
+# Generate a secure random string
+openssl rand -base64 32
 ```
 
 ### 5. Development

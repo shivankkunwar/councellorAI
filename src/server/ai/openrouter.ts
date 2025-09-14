@@ -4,12 +4,12 @@ export async function getAssistantReply(sessionId: string, userContent: string):
       method: "POST",
       headers: {
         "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        "HTTP-Referer": "https://career-counselor-chat.vercel.app", // Replace with your actual domain
+        "HTTP-Referer": "https://career-counselor-chat.vercel.app", 
         "X-Title": "Career Counselor Chat",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "openai/gpt-4o-mini", // Cost-effective and fast model
+        model: "openai/gpt-oss-120b", 
         messages: [
           {
             role: "system",

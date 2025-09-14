@@ -27,8 +27,8 @@ export function Transcript({ messages, isLoading = false }: TranscriptProps) {
       <div className="min-h-full pb-2 sm:pb-3">
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full py-8 px-5 text-center sm:py-12 sm:px-8">
-            <div className="flex items-center justify-center w-16 h-16 rounded-full bg-violet-600/10 mb-4">
-              <MessageCircle className="w-8 h-8 text-violet-400" />
+            <div className="flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 mb-4">
+              <MessageCircle className="w-8 h-8 text-primary-foreground" />
             </div>
             <h3 className="text-lg font-medium text-slate-200 mb-2">
               Start a conversation

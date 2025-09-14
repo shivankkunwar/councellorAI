@@ -49,15 +49,7 @@ export function Composer({
   return (
     <div className="border-t border-white/10 p-3 sm:p-4 pb-safe bg-black/20 backdrop-blur supports-[backdrop-filter]:bg-black/20 shrink-0">
       <div className="flex items-end gap-2 sm:gap-3">
-        {/* Future: Attachment button */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-10 w-10 flex-shrink-0 opacity-50 cursor-not-allowed"
-          disabled
-        >
-          <Paperclip className="h-4 w-4" />
-        </Button>
+        
 
         {/* Message Input */}
         <div className="flex-1 relative min-w-0">

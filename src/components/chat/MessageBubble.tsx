@@ -87,7 +87,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         </div>
 
         <div
-          className={`relative w-full break-words rounded-2xl px-2 sm:px-4 py-2 sm:py-3 text-[0.92rem] sm:text-[0.95rem] leading-relaxed shadow-sm hairline cursor-pointer transition-all hover:shadow-md focus:ring-2 focus:ring-violet-500/50 focus:outline-none ${
+          className={`relative w-full break-words rounded-2xl px-2 sm:px-4 py-2 sm:py-3 text-[0.92rem] sm:text-[0.95rem] leading-relaxed shadow-sm hairline cursor-pointer transition-all hover:shadow-md focus:ring-2 focus:ring-ring/50 focus:outline-none ${
             isUser
               ? "bubble-glass-user text-foreground"
               : "bubble-ai text-secondary-foreground"

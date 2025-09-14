@@ -4,6 +4,80 @@ import { chatSessions, messages } from "../../db/schema";
 import { eq, and, desc, asc, count } from "drizzle-orm";
 import { getAssistantReply } from "../../ai/openrouter";
 
+// Helper function to extract a meaningful title from the user's first message
+function extractTitleFromMessage(content: string): string {
+  // Clean the content and extract key topics
+  const cleanContent = content.trim().toLowerCase();
+
+  // Common career-related keywords and their corresponding titles
+  const careerKeywords = [
+    { keywords: ['software engineer', 'developer', 'programming', 'coding', 'tech'], title: 'Software Engineering' },
+    { keywords: ['data science', 'data analyst', 'machine learning', 'ai', 'analytics'], title: 'Data Science & Analytics' },
+    { keywords: ['product manager', 'product management', 'pm'], title: 'Product Management' },
+    { keywords: ['design', 'ux', 'ui', 'designer'], title: 'Design & UX' },
+    { keywords: ['marketing', 'digital marketing', 'seo'], title: 'Marketing' },
+    { keywords: ['sales', 'business development'], title: 'Sales & Business' },
+    { keywords: ['finance', 'accounting', 'financial'], title: 'Finance & Accounting' },
+    { keywords: ['hr', 'human resources', 'recruiting'], title: 'HR & Recruiting' },
+    { keywords: ['consulting', 'consultant'], title: 'Consulting' },
+    { keywords: ['management', 'leadership', 'executive'], title: 'Leadership & Management' },
+    { keywords: ['career change', 'switch careers', 'pivot'], title: 'Career Transition' },
+    { keywords: ['interview', 'job interview'], title: 'Interview Preparation' },
+    { keywords: ['resume', 'cv', 'cover letter'], title: 'Resume & Applications' },
+    { keywords: ['salary', 'compensation', 'negotiation'], title: 'Salary & Negotiation' },
+    { keywords: ['startup', 'entrepreneur'], title: 'Entrepreneurship' },
+    { keywords: ['freelance', 'freelancing'], title: 'Freelancing' },
+  ];
+
+  // Check for career keywords
+  for (const { keywords, title } of careerKeywords) {
+    if (keywords.some(keyword => cleanContent.includes(keyword))) {
+      return title;
+    }
+  }
+
+  // If no specific keywords found, try to extract a meaningful phrase
+  // Look for question starters or common patterns
+  const questionPatterns = [
+    'how to',
+    'what should i',
+    'should i',
+    'i want to',
+    'i\'m interested in',
+    'i\'m thinking about',
+    'help with',
+    'advice on',
+    'career in',
+    'job in',
+    'work in'
+  ];
+
+  for (const pattern of questionPatterns) {
+    const index = cleanContent.indexOf(pattern);
+    if (index !== -1) {
+      // Extract the phrase after the pattern
+      const phrase = content.slice(index).split(/[.!?]/)[0].trim();
+      if (phrase.length > 10 && phrase.length < 50) {
+        // Capitalize first letter and clean up
+        return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+      }
+    }
+  }
+
+  // Fallback: use first meaningful sentence or truncate the content
+  const firstSentence = content.split(/[.!?]/)[0].trim();
+  if (firstSentence.length > 10) {
+    return firstSentence.length > 40
+      ? firstSentence.slice(0, 37) + '...'
+      : firstSentence;
+  }
+
+  // Final fallback
+  return content.length > 40
+    ? content.slice(0, 37) + '...'
+    : content;
+}
+
 export const chatRouter = router({
   // Create a new chat session
   createSession: publicProcedure
@@ -118,6 +192,14 @@ export const chatRouter = router({
         throw new Error("Session not found or access denied");
       }
 
+      // Check if this is the first message in the conversation
+      const existingMessages = await ctx.db
+        .select({ count: count() })
+        .from(messages)
+        .where(eq(messages.sessionId, input.sessionId));
+
+      const isFirstMessage = existingMessages[0].count === 0;
+
       // Save user message
       await ctx.db.insert(messages).values({
         sessionId: input.sessionId,
@@ -125,8 +207,15 @@ export const chatRouter = router({
         content: input.content,
       });
 
-      // Get AI response
-      const aiResponse = await getAssistantReply(input.sessionId, input.content);
+      // Get AI response - enhance with context if it's the first message
+      let enhancedContent = input.content;
+      if (isFirstMessage) {
+        enhancedContent = `Hello! I'm your AI Career Counselor. I'd be happy to help you with: ${input.content}
+
+Please start with a friendly introduction like "Hello! I'm your AI Career Counselor, ready to help you navigate your career journey." Then provide personalized career guidance and advice based on their question. Be professional, encouraging, and practical in your response.`;
+      }
+
+      const aiResponse = await getAssistantReply(input.sessionId, enhancedContent);
 
       // Save AI response
       const [aiMessage] = await ctx.db.insert(messages).values({
@@ -139,12 +228,20 @@ export const chatRouter = router({
         createdAt: messages.createdAt,
       });
 
-      // Update session's last message timestamp
+      // Extract title from first message if this is the first interaction
+      let titleUpdate = {};
+      if (isFirstMessage && session.title === "New Conversation") {
+        const extractedTitle = extractTitleFromMessage(input.content);
+        titleUpdate = { title: extractedTitle };
+      }
+
+      // Update session's last message timestamp and potentially title
       await ctx.db
         .update(chatSessions)
         .set({
           lastMessageAt: new Date(),
           updatedAt: new Date(),
+          ...titleUpdate,
         })
         .where(eq(chatSessions.id, input.sessionId));
 

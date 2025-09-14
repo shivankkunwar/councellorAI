@@ -85,7 +85,7 @@ export function Sidebar({ sessions, activeId, onSelect, onDelete, onRename }: Si
               <div
                 key={session.id}
                 className={`group relative rounded-xl p-3 cursor-pointer transition-colors hover:bg-white/5 ${
-                  activeId === session.id ? "bg-white/10 ring-1 ring-violet-500/40" : ""
+                  activeId === session.id ? "bg-white/10 ring-1 ring-ring/40" : ""
                 }`}
                 onClick={() => onSelect(session.id)}
               >

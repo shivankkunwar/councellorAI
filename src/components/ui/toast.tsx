@@ -31,7 +31,7 @@ export function Toast({ message, type = "info", duration = 2000, onClose }: Toas
         {
           "bg-green-600/90 text-white border-green-500/50": type === "success",
           "bg-red-600/90 text-white border-red-500/50": type === "error",
-          "bg-blue-600/90 text-white border-blue-500/50": type === "info",
+          "bg-accent/90 text-accent-foreground border-accent/50": type === "info",
         }
       )}
     >
