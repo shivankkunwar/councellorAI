@@ -101,9 +101,22 @@ export const chatRouter = router({
   // Get all sessions for the current user
   listSessions: publicProcedure
     .input(z.object({
-      limit: z.number().min(1).max(100).default(50)
+      limit: z.number().min(1).max(50).default(20),
+      offset: z.number().min(0).default(0)
     }).optional())
     .query(async ({ ctx, input }) => {
+      const limit = input?.limit ?? 20;
+      const offset = input?.offset ?? 0;
+
+      // Get total count first
+      const totalResult = await ctx.db
+        .select({ value: count() })
+        .from(chatSessions)
+        .where(eq(chatSessions.anonId, ctx.anonId));
+
+      const total = Number(totalResult[0]?.value ?? 0);
+
+      // Get paginated sessions
       const sessions = await ctx.db
         .select({
           id: chatSessions.id,
@@ -115,7 +128,8 @@ export const chatRouter = router({
         .from(chatSessions)
         .where(eq(chatSessions.anonId, ctx.anonId))
         .orderBy(desc(chatSessions.lastMessageAt))
-        .limit(input?.limit ?? 50);
+        .limit(limit)
+        .offset(offset);
 
       // Get message counts for each session
       const sessionsWithCounts = await Promise.all(
@@ -134,7 +148,11 @@ export const chatRouter = router({
         })
       );
 
-      return { items: sessionsWithCounts };
+      return {
+        items: sessionsWithCounts,
+        total,
+        hasMore: offset + limit < total
+      };
     }),
 
   // Get messages for a specific session

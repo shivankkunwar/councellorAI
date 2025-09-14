@@ -70,17 +70,6 @@ export function UserStatus({
               </p>
             </div>
 
-            <DropdownMenuSeparator />
-
-            <DropdownMenuItem className="flex items-center gap-2">
-              <Shield className="h-4 w-4" />
-              <div className="flex flex-col">
-                <span className="text-sm">Account Settings</span>
-                <span className="text-xs text-slate-500">{user.email}</span>
-              </div>
-            </DropdownMenuItem>
-
-            <DropdownMenuSeparator />
 
             <DropdownMenuItem
               onClick={handleLogout}

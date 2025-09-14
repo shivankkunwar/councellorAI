@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, MessageCircle, Trash2, Edit3 } from "lucide-react";
+import { Search, MessageCircle, Trash2, Edit3, ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
@@ -24,13 +24,27 @@ export interface ChatSession {
 
 interface SidebarProps {
   sessions: ChatSession[];
+  totalSessions?: number;
+  hasMoreSessions?: boolean;
   activeId?: string | null;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onRename: (id: string, title: string) => void;
+  onLoadMore?: () => void;
+  isLoadingMore?: boolean;
 }
 
-export function Sidebar({ sessions, activeId, onSelect, onDelete, onRename }: SidebarProps) {
+export function Sidebar({
+  sessions,
+  totalSessions = 0,
+  hasMoreSessions = false,
+  activeId,
+  onSelect,
+  onDelete,
+  onRename,
+  onLoadMore,
+  isLoadingMore = false
+}: SidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -151,6 +165,31 @@ export function Sidebar({ sessions, activeId, onSelect, onDelete, onRename }: Si
                 </div>
               </div>
             ))
+          )}
+
+          {/* Load More Button */}
+          {hasMoreSessions && onLoadMore && !searchQuery && (
+            <div className="px-2 py-3 border-t border-white/10">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onLoadMore}
+                disabled={isLoadingMore}
+                className="w-full text-slate-400 hover:text-slate-200 hover:bg-white/5 h-8"
+              >
+                {isLoadingMore ? (
+                  <>
+                    <div className="w-3 h-3 border border-slate-400 border-t-transparent rounded-full animate-spin mr-2" />
+                    Loading...
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3 h-3 mr-2" />
+                    Load More ({totalSessions - sessions.length} remaining)
+                  </>
+                )}
+              </Button>
+            </div>
           )}
         </div>
       </ScrollArea>

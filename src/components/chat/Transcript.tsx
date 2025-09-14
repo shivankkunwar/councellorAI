@@ -2,16 +2,24 @@
 
 import { useEffect, useRef } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { MessageBubble, type Message } from "./MessageBubble";
+import { MessageBubble, type Message as MessageBubbleType } from "./MessageBubble";
 import { TypingIndicator } from "./TypingIndicator";
 import { MessageCircle } from "lucide-react";
 
-interface TranscriptProps {
-  messages: Message[];
-  isLoading?: boolean;
+export interface Message {
+  id: string;
+  content: string;
+  role: "user" | "assistant";
+  createdAt: Date;
 }
 
-export function Transcript({ messages, isLoading = false }: TranscriptProps) {
+interface TranscriptProps {
+  messages: Message[];
+  isHistoryLoading?: boolean;
+  isReplying?: boolean;
+}
+
+export function Transcript({ messages, isHistoryLoading, isReplying }: TranscriptProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -20,7 +28,21 @@ export function Transcript({ messages, isLoading = false }: TranscriptProps) {
     if (endRef.current) {
       endRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
     }
-  }, [messages.length, isLoading]);
+  }, [messages.length]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    }
+  }, [messages]);
+
+  if (isHistoryLoading && messages.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full py-8 px-5 text-center sm:py-12 sm:px-8">
+        <div className="w-5 h-5 border-2 border-slate-400 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <ScrollArea className="min-h-0 overflow-y-auto" ref={scrollRef}>
@@ -34,7 +56,7 @@ export function Transcript({ messages, isLoading = false }: TranscriptProps) {
               Start a conversation
             </h3>
             <p className="text-slate-400 max-w-md text-sm sm:text-base">
-              Ask me about career guidance, job searching, skill development, or any professional advice you need.
+              Ask a question to begin your AI-powered career counseling.
             </p>
             <div className="mt-4 sm:mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 w-full max-w-md">
               <div className="p-2 sm:p-3 rounded-lg bg-white/5 border border-white/10 text-sm text-slate-300">
@@ -52,11 +74,11 @@ export function Transcript({ messages, isLoading = false }: TranscriptProps) {
             </div>
           </div>
         ) : (
-          <div className="pb-2 sm:pb-4 mx-auto w-full max-w-[1100px] px-1 sm:px-4">
+          <div className="mx-auto w-full max-w-[1100px] px-1 sm:px-4 space-y-3 sm:space-y-4 py-4">
             {messages.map((message) => (
-              <MessageBubble key={message.id} message={message} />
+              <MessageBubble key={message.id} message={message as MessageBubbleType} />
             ))}
-            {isLoading && <TypingIndicator />}
+            {isReplying && <TypingIndicator />}
             <div ref={endRef} />
           </div>
         )}

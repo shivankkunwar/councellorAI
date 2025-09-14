@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, Suspense } from "react";
+import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { AppShell } from "@/components/AppShell";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatHeader } from "@/components/chat/ChatHeader";
@@ -11,61 +12,134 @@ import { AuthModal } from "@/components/auth/AuthModal";
 import { useAuth } from "@/lib/auth-context";
 import { trpc } from "@/utils/trpc";
 
-export default function Home() {
+function HomeContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [localMessages, setLocalMessages] = useState<Array<{
+    sessionId: string;
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    createdAt: Date;
+  }>>([]);
+  const [sessionsLimit, setSessionsLimit] = useState(20);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   // Always call useAuth but handle SSR gracefully
   const { user, token, isAuthenticated, logout } = useAuth();
 
+  // Effect to set initial session from URL on mount
+  useEffect(() => {
+    const sessionIdFromUrl = searchParams.get('sessionId');
+    if (sessionIdFromUrl) {
+      setActiveSessionId(sessionIdFromUrl);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Effect to update URL when activeSessionId changes
+  useEffect(() => {
+    const currentParams = new URLSearchParams(Array.from(searchParams.entries()));
+    if (activeSessionId) {
+      currentParams.set('sessionId', activeSessionId);
+    } else {
+      currentParams.delete('sessionId');
+    }
+    const search = currentParams.toString();
+    const query = search ? `?${search}` : "";
+    router.replace(`${pathname}${query}`, { scroll: false });
+  }, [activeSessionId, pathname, router, searchParams]);
+
   // tRPC hooks
   const utils = trpc.useUtils();
-  const { data: sessionsData } = trpc.chat.listSessions.useQuery();
-  const { data: messagesData, isLoading: messagesLoading } = trpc.chat.listMessages.useQuery(
-    { sessionId: activeSessionId! },
-    { enabled: !!activeSessionId }
+  const { data: sessionsData } = trpc.chat.listSessions.useQuery({
+    limit: sessionsLimit,
+    offset: 0
+  });
+
+  const isValidSessionId = !!activeSessionId && !activeSessionId.startsWith("temp-");
+  const { data: messagesData, isLoading: isHistoryLoading } = trpc.chat.listMessages.useQuery(
+    { sessionId: activeSessionId as string },
+    { enabled: isValidSessionId }
   );
+
+  // Clear only local (optimistic) messages that have been echoed by the server
+  useEffect(() => {
+    if (!isValidSessionId || !messagesData?.items) return;
+
+    const serverKeys = new Set(
+      messagesData.items
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m) => `${m.role}__${m.content.trim()}`)
+    );
+
+    const hasLocalForSession = localMessages.some((m) => m.sessionId === activeSessionId);
+    if (!hasLocalForSession) return;
+
+    setLocalMessages((prev) => {
+      let changed = false;
+      const next = prev.filter((m) => {
+        if (m.sessionId !== activeSessionId) return true;
+        const key = `${m.role}__${m.content.trim()}`;
+        const shouldRemove = serverKeys.has(key);
+        if (shouldRemove) changed = true;
+        return !shouldRemove;
+      });
+      return changed ? next : prev;
+    });
+  }, [messagesData, localMessages, activeSessionId, isValidSessionId]);
+
   const createSessionMutation = trpc.chat.createSession.useMutation();
   const sendMessageMutation = trpc.chat.sendMessage.useMutation();
   const renameSessionMutation = trpc.chat.renameSession.useMutation();
   const deleteSessionMutation = trpc.chat.deleteSession.useMutation();
 
   const sessions = (sessionsData?.items || [])
-    .filter((s: any) => ((s?.messageCount ?? 0) > 0))
+    .filter((s: { messageCount?: number }) => ((s?.messageCount ?? 0) > 0))
     .map(session => ({
       ...session,
       createdAt: new Date(session.createdAt),
       lastMessageAt: new Date(session.lastMessageAt),
     }));
-  const currentMessages = messagesData?.items?.filter((msg): msg is typeof msg & { role: "user" | "assistant" } => msg.role !== "system").map(msg => ({
+
+  const totalSessions = sessionsData?.total ?? 0;
+  const hasMoreSessions = sessionsData?.hasMore ?? false;
+  const serverMessages = messagesData?.items?.filter((msg): msg is typeof msg & { role: "user" | "assistant" } => msg.role !== "system").map(msg => ({
     ...msg,
     createdAt: new Date(msg.createdAt),
   })) || [];
+
+  const currentMessages = [
+    ...serverMessages,
+    ...localMessages.filter((localMsg) => localMsg.sessionId === activeSessionId),
+  ].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
   const activeSession = sessions.find(s => s.id === activeSessionId);
-  const isLoading = sendMessageMutation.isPending || messagesLoading;
+  const isReplying = sendMessageMutation.isPending;
 
   // Reset to a fresh state without creating a session
   const handleNewChat = () => {
     setActiveSessionId(null);
+    setLocalMessages([]);
+    setSessionsLimit(20);
   };
 
   // Handle selecting a session
   const handleSelectSession = (sessionId: string) => {
     setActiveSessionId(sessionId);
-    // Close any open dropdowns/modals by triggering a state update
-    // The Sidebar component should handle closing its own dropdowns
+    setLocalMessages([]);
   };
 
-  // Handle deleting a session
   const handleDeleteSession = async (sessionId: string) => {
     if (!confirm("Are you sure you want to delete this conversation?")) return;
 
     try {
       await deleteSessionMutation.mutateAsync({ sessionId });
-      // Refresh sessions list
       utils.chat.listSessions.invalidate();
 
-      // If we deleted the active session, select another one
       if (activeSessionId === sessionId) {
         const remainingSessions = sessions.filter(s => s.id !== sessionId);
         setActiveSessionId(remainingSessions[0]?.id || null);
@@ -75,42 +149,73 @@ export default function Home() {
     }
   };
 
-  // Handle renaming a session
   const handleRenameSession = async (sessionId: string, newTitle: string) => {
     try {
       await renameSessionMutation.mutateAsync({ sessionId, title: newTitle });
-      // Refresh sessions list
       utils.chat.listSessions.invalidate();
     } catch (error) {
       console.error("Failed to rename session:", error);
     }
   };
 
-  // Handle sending a message
+  const handleLoadMore = () => {
+    if (!isLoadingMore && hasMoreSessions) {
+      setIsLoadingMore(true);
+      setSessionsLimit(prev => prev + 20);
+      // Let the query refetch handle setting isLoadingMore back to false
+      // This is simpler than manual state management here
+    }
+  };
+
+  useEffect(() => {
+    if (sessionsData) {
+      setIsLoadingMore(false);
+    }
+  }, [sessionsData]);
+
   const handleSendMessage = async (content: string) => {
-    // Check if user is authenticated (for guest users, show auth modal)
+    if (isReplying) return;
     if (!isAuthenticated) {
       setShowAuthModal(true);
       return;
     }
 
+    let currentSessionId = activeSessionId;
+    const isNewSession = !currentSessionId;
+
+    if (isNewSession) {
+      const tempId = `temp-${Date.now()}`;
+      setActiveSessionId(tempId);
+      currentSessionId = tempId;
+    }
+
+    const userMessage = {
+      sessionId: currentSessionId as string,
+      id: `temp-msg-${Date.now()}`,
+      role: "user" as const,
+      content,
+      createdAt: new Date(),
+    };
+    setLocalMessages((prev) => [...prev, userMessage]);
+
     try {
-      let sessionId = activeSessionId;
-      if (!sessionId) {
+      let finalSessionId = currentSessionId;
+      if (isNewSession) {
         const newSession = await createSessionMutation.mutateAsync({ title: "New Conversation" });
-        sessionId = newSession.id;
-        setActiveSessionId(sessionId);
+        finalSessionId = newSession.id;
+
+        setLocalMessages((prev) =>
+          prev.map((m) => (m.sessionId === currentSessionId ? { ...m, sessionId: finalSessionId! } : m))
+        );
+        setActiveSessionId(finalSessionId);
       }
 
-      await sendMessageMutation.mutateAsync({ sessionId, content });
-
-      // Refresh messages and sessions
-      if (sessionId) {
-        utils.chat.listMessages.invalidate({ sessionId });
-      }
+      await sendMessageMutation.mutateAsync({ sessionId: finalSessionId as string, content });
+      utils.chat.listMessages.invalidate({ sessionId: finalSessionId as string });
       utils.chat.listSessions.invalidate();
     } catch (error) {
       console.error("Failed to send message:", error);
+      setLocalMessages((prev) => prev.filter((m) => m.id !== userMessage.id));
     }
   };
 
@@ -169,32 +274,36 @@ export default function Home() {
       sidebar={
         <Sidebar
           sessions={sessions}
+          totalSessions={totalSessions}
+          hasMoreSessions={hasMoreSessions}
           activeId={activeSessionId}
           onSelect={handleSelectSession}
           onDelete={handleDeleteSession}
           onRename={handleRenameSession}
+          onLoadMore={handleLoadMore}
+          isLoadingMore={isLoadingMore}
         />
       }
     >
-      {activeSession ? (
+      {activeSessionId ? (
         <div className="grid h-full grid-rows-[auto_1fr_auto]">
           <ChatHeader
-            title={activeSession.title}
+            title={activeSession?.title ?? "New Conversation"}
             messageCount={currentMessages.length}
-            onRename={() => {
+            onRename={activeSession ? () => {
               const newTitle = prompt("Enter new conversation title:", activeSession.title);
               if (newTitle && newTitle.trim()) {
                 handleRenameSession(activeSession.id, newTitle.trim());
               }
-            }}
-            onDelete={() => {
+            } : undefined}
+            onDelete={activeSession ? () => {
               if (confirm("Are you sure you want to delete this conversation?")) {
                 handleDeleteSession(activeSession.id);
               }
-            }}
+            } : undefined}
           />
-          <Transcript messages={currentMessages} isLoading={isLoading} />
-          <Composer key={activeSessionId || "new"} onSend={handleSendMessage} disabled={isLoading} />
+          <Transcript messages={currentMessages} isHistoryLoading={isHistoryLoading} isReplying={isReplying} />
+          <Composer key={activeSessionId || "new"} onSend={handleSendMessage} disabled={isReplying} />
         </div>
       ) : (
         <div className="grid h-full grid-rows-[1fr_auto]">
@@ -238,7 +347,7 @@ export default function Home() {
               All conversations are private and stored securely
             </p>
           </div>
-          <Composer key="new" onSend={handleSendMessage} disabled={isLoading} />
+          <Composer key="new" onSend={handleSendMessage} disabled={false} />
         </div>
       )}
 
@@ -249,5 +358,17 @@ export default function Home() {
         onAuthSuccess={handleAuthSuccess}
       />
     </AppShell>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense fallback={
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+      </div>
+    }>
+      <HomeContent />
+    </Suspense>
   );
 }
