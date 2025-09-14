@@ -171,9 +171,26 @@ body {
 
 /* Glass bubble for user messages (adapts to light/dark via tokens) */
 .bubble-glass-user {
-  background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
-  border: 1px solid var(--border);
-  backdrop-filter: blur(10px) saturate(140%);
+  background: linear-gradient(135deg,
+    color-mix(in oklab, var(--primary) 15%, transparent) 0%,
+    color-mix(in oklab, var(--primary) 8%, transparent) 100%);
+  border: 1px solid color-mix(in oklab, var(--primary) 30%, transparent);
+  backdrop-filter: blur(12px) saturate(150%);
+  box-shadow:
+    0 4px 12px color-mix(in oklab, var(--primary) 20%, transparent),
+    0 2px 4px color-mix(in oklab, var(--primary) 10%, transparent);
+}
+
+/* Distinctive bubble for AI messages */
+.bubble-ai {
+  background: linear-gradient(135deg,
+    color-mix(in oklab, var(--muted) 12%, transparent) 0%,
+    color-mix(in oklab, var(--muted) 6%, transparent) 100%);
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  backdrop-filter: blur(8px) saturate(120%);
+  box-shadow:
+    0 2px 8px color-mix(in oklab, var(--muted) 15%, transparent),
+    0 1px 2px color-mix(in oklab, var(--muted) 8%, transparent);
 }
 
 /* Hairline gradient border utility */

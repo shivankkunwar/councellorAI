@@ -24,7 +24,7 @@ export function Transcript({ messages, isLoading = false }: TranscriptProps) {
 
   return (
     <ScrollArea className="min-h-0 overflow-y-auto" ref={scrollRef}>
-      <div className="min-h-full pb-36 sm:pb-8">
+      <div className="min-h-full pb-2 sm:pb-3">
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full py-8 px-5 text-center sm:py-12 sm:px-8">
             <div className="flex items-center justify-center w-16 h-16 rounded-full bg-violet-600/10 mb-4">

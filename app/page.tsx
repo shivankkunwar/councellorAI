@@ -99,7 +99,7 @@ export default function Home() {
       
       setMessages(prev => ({
         ...prev,
-        [activeSessionId]: [...(prev[activeSessionId] || []), userMessage, assistantMessage]
+        [activeSessionId]: [...(prev[activeSessionId] || []), assistantMessage]
       }));
 
       // Update session stats for AI message
