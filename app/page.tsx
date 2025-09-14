@@ -3,34 +3,51 @@
 import { useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { TopBar } from "@/components/TopBar";
-import { Sidebar, type ChatSession } from "@/components/Sidebar";
+import { Sidebar } from "@/components/Sidebar";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Transcript } from "@/components/chat/Transcript";
 import { Composer } from "@/components/chat/Composer";
-import type { Message } from "@/components/chat/MessageBubble";
-import {
-  mockSessions,
-  mockMessages,
-  generateMockAIResponse,
-  createNewSession,
-  createMessage,
-} from "@/lib/mock-data";
+import { trpc } from "@/utils/trpc";
 
 export default function Home() {
-  const [sessions, setSessions] = useState<ChatSession[]>(mockSessions);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(mockSessions[0]?.id || null);
-  const [messages, setMessages] = useState<Record<string, Message[]>>(mockMessages);
-  const [isLoading, setIsLoading] = useState(false);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
+  // tRPC hooks
+  const utils = trpc.useUtils();
+  const { data: sessionsData } = trpc.chat.listSessions.useQuery();
+  const { data: messagesData, isLoading: messagesLoading } = trpc.chat.listMessages.useQuery(
+    { sessionId: activeSessionId! },
+    { enabled: !!activeSessionId }
+  );
+  const createSessionMutation = trpc.chat.createSession.useMutation();
+  const sendMessageMutation = trpc.chat.sendMessage.useMutation();
+  const renameSessionMutation = trpc.chat.renameSession.useMutation();
+  const deleteSessionMutation = trpc.chat.deleteSession.useMutation();
+
+  const sessions = sessionsData?.items?.map(session => ({
+    ...session,
+    createdAt: new Date(session.createdAt),
+    lastMessageAt: new Date(session.lastMessageAt),
+  })) || [];
+  const currentMessages = messagesData?.items?.filter((msg): msg is typeof msg & { role: "user" | "assistant" } => msg.role !== "system").map(msg => ({
+    ...msg,
+    createdAt: new Date(msg.createdAt),
+  })) || [];
   const activeSession = sessions.find(s => s.id === activeSessionId);
-  const currentMessages = activeSessionId ? messages[activeSessionId] || [] : [];
+  const isLoading = sendMessageMutation.isPending || messagesLoading;
 
   // Handle creating a new chat session
-  const handleNewChat = () => {
-    const newSession = createNewSession();
-    setSessions(prev => [newSession, ...prev]);
-    setActiveSessionId(newSession.id);
-    setMessages(prev => ({ ...prev, [newSession.id]: [] }));
+  const handleNewChat = async () => {
+    try {
+      const newSession = await createSessionMutation.mutateAsync({
+        title: "New Conversation"
+      });
+      setActiveSessionId(newSession.id);
+      // Refresh sessions list
+      utils.chat.listSessions.invalidate();
+    } catch (error) {
+      console.error("Failed to create session:", error);
+    }
   };
 
   // Handle selecting a session
@@ -39,82 +56,51 @@ export default function Home() {
   };
 
   // Handle deleting a session
-  const handleDeleteSession = (sessionId: string) => {
-    setSessions(prev => prev.filter(s => s.id !== sessionId));
-    setMessages(prev => {
-      const { [sessionId]: _, ...rest } = prev;
-      return rest;
-    });
-    
-    // If we deleted the active session, select another one
-    if (activeSessionId === sessionId) {
-      const remainingSessions = sessions.filter(s => s.id !== sessionId);
-      setActiveSessionId(remainingSessions[0]?.id || null);
+  const handleDeleteSession = async (sessionId: string) => {
+    if (!confirm("Are you sure you want to delete this conversation?")) return;
+
+    try {
+      await deleteSessionMutation.mutateAsync({ sessionId });
+      // Refresh sessions list
+      utils.chat.listSessions.invalidate();
+
+      // If we deleted the active session, select another one
+      if (activeSessionId === sessionId) {
+        const remainingSessions = sessions.filter(s => s.id !== sessionId);
+        setActiveSessionId(remainingSessions[0]?.id || null);
+      }
+    } catch (error) {
+      console.error("Failed to delete session:", error);
     }
   };
 
   // Handle renaming a session
-  const handleRenameSession = (sessionId: string, newTitle: string) => {
-    setSessions(prev => prev.map(session => 
-      session.id === sessionId 
-        ? { ...session, title: newTitle }
-        : session
-    ));
+  const handleRenameSession = async (sessionId: string, newTitle: string) => {
+    try {
+      await renameSessionMutation.mutateAsync({ sessionId, title: newTitle });
+      // Refresh sessions list
+      utils.chat.listSessions.invalidate();
+    } catch (error) {
+      console.error("Failed to rename session:", error);
+    }
   };
 
   // Handle sending a message
   const handleSendMessage = async (content: string) => {
     if (!activeSessionId) return;
 
-    const userMessage = createMessage("user", content);
-    
-    // Add user message
-    setMessages(prev => ({
-      ...prev,
-      [activeSessionId]: [...(prev[activeSessionId] || []), userMessage]
-    }));
+    try {
+      await sendMessageMutation.mutateAsync({
+        sessionId: activeSessionId,
+        content
+      });
 
-    // Update session stats
-    setSessions(prev => prev.map(session => 
-      session.id === activeSessionId
-        ? { 
-            ...session, 
-            lastMessageAt: new Date(),
-            messageCount: session.messageCount + 1,
-            // Auto-generate title from first message if it's still "New Conversation"
-            title: session.title === "New Conversation" && session.messageCount === 0
-              ? content.slice(0, 50) + (content.length > 50 ? "..." : "")
-              : session.title
-          }
-        : session
-    ));
-
-    // Show loading state
-    setIsLoading(true);
-
-    // Simulate AI response delay
-    setTimeout(() => {
-      const aiResponse = generateMockAIResponse(content);
-      const assistantMessage = createMessage("assistant", aiResponse);
-      
-      setMessages(prev => ({
-        ...prev,
-        [activeSessionId]: [...(prev[activeSessionId] || []), assistantMessage]
-      }));
-
-      // Update session stats for AI message
-      setSessions(prev => prev.map(session => 
-        session.id === activeSessionId
-          ? { 
-              ...session, 
-              lastMessageAt: new Date(),
-              messageCount: session.messageCount + 1
-            }
-          : session
-      ));
-
-      setIsLoading(false);
-    }, 1500 + Math.random() * 1000); // 1.5-2.5 second delay
+      // Refresh messages and sessions
+      utils.chat.listMessages.invalidate({ sessionId: activeSessionId });
+      utils.chat.listSessions.invalidate();
+    } catch (error) {
+      console.error("Failed to send message:", error);
+    }
   };
 
   return (
