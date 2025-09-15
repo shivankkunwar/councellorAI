@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { router, publicProcedure } from "../trpc";
 import { db } from "../../db";
-import { users } from "../../db/schema";
-import { eq } from "drizzle-orm";
+import { users, chatSessions } from "../../db/schema";
+import { eq, and, isNull } from "drizzle-orm";
 import { AuthService } from "../../../lib/auth";
 
 export const authRouter = router({
@@ -76,6 +76,7 @@ export const authRouter = router({
       const token = await AuthService.createSession(user.id);
 
       // Return user data (without password hash)
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { passwordHash, ...userWithoutPassword } = user;
       return {
         user: userWithoutPassword,
@@ -138,6 +139,43 @@ export const authRouter = router({
       return {
         token: newToken,
         message: "Token refreshed successfully"
+      };
+    }),
+
+  // Get current anonymous ID
+  getAnonymousId: publicProcedure
+    .query(async ({ ctx }) => {
+      return { anonId: ctx.anonId };
+    }),
+
+  // Migrate anonymous sessions to authenticated user
+  migrateAnonymousSessions: publicProcedure
+    .input(z.object({
+      anonId: z.string(),
+      token: z.string()
+    }))
+    .mutation(async ({ input }) => {
+      // Validate the token and get user
+      const payload = await AuthService.validateSession(input.token);
+      if (!payload) {
+        throw new Error("Invalid token");
+      }
+
+      // Migrate all anonymous sessions to the authenticated user
+      await db
+        .update(chatSessions)
+        .set({
+          userId: payload.userId,
+          updatedAt: new Date()
+        })
+        .where(and(
+          eq(chatSessions.anonId, input.anonId),
+          isNull(chatSessions.userId)
+        ));
+
+      return {
+        migratedCount: 0, // We don't have a reliable way to get count with Drizzle update
+        message: "Successfully migrated anonymous sessions to your account"
       };
     })
 });

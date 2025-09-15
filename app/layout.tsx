@@ -6,6 +6,10 @@ import { ToastProvider } from "@/lib/toast-context";
 import Providers from "./providers";
 import { AuthProvider } from "@/lib/auth-context";
 
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+export const revalidate = 0;
+
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],

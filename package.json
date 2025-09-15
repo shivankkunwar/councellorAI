@@ -9,8 +9,7 @@
     "lint": "eslint",
     "db:generate": "dotenv -e .env.local drizzle-kit generate",
     "db:push": "dotenv -e .env.local drizzle-kit push",
-    "db:studio": "drizzle-kit studio",
-    "setup-db": "node setup-db.js"
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.87.4",

@@ -1,6 +1,6 @@
 "use client";
 import { useQueryClient } from "@tanstack/react-query";
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { trpc } from '@/utils/trpc';
 
 interface User {
@@ -90,7 +90,7 @@ export function AuthProviderClient({ children }: AuthProviderClientProps) {
     saveAuthState(data.token, data.user as User);
   };
 
-  const handleLogout = async () => {
+  const handleLogout = useCallback(async () => {
     if (token) {
       try {
         await logoutMutation.mutateAsync({ token });
@@ -105,9 +105,9 @@ export function AuthProviderClient({ children }: AuthProviderClientProps) {
     queryClient.clear();
     // Force a full page reload to the root to ensure a clean state
     window.location.href = '/';
-  };
+  }, [token, logoutMutation, queryClient]);
 
-  const refreshToken = async () => {
+  const refreshToken = useCallback(async () => {
     if (!token) {
       return;
     }
@@ -119,12 +119,12 @@ export function AuthProviderClient({ children }: AuthProviderClientProps) {
     } else {
       handleLogout();
     }
-  };
+  }, [token, refreshTokenMutation, handleLogout]);
 
   useEffect(() => {
     const interval = setInterval(refreshToken, 1000 * 60 * 5); // Refresh token every 5 minutes
     return () => clearInterval(interval);
-  }, [token]);
+  }, [token, refreshToken]);
 
   const value: AuthContextType = {
     user,

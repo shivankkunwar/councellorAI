@@ -1,41 +1,43 @@
 "use client";
 
-import { trpc } from "@/utils/trpc";
+import { ReactNode, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink } from "@trpc/client";
-import { ReactNode, useState } from "react";
+import { trpc } from "@/utils/trpc";
 
-export default function Providers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient({
-    defaultOptions: {
-      queries: {
-        staleTime: 1000 * 60 * 5, // 5 minutes
-        retry: (failureCount, error) => {
-          // Don't retry on 4xx errors
-          if (error instanceof Error && error.message.includes("4")) {
-            return false;
-          }
-          return failureCount < 3;
-        },
-      },
-    },
-  }));
+function TRPCProvider({ children }: { children: ReactNode }) {
+  const [queryClient] = useState(() => new QueryClient());
 
-  const [trpcClient] = useState(() =>
-    trpc.createClient({
+  // Create TRPC client that includes current token in headers.
+  // Read token directly from localStorage to avoid provider order coupling.
+  const trpcClient = useMemo(() => {
+    return trpc.createClient({
       links: [
         httpBatchLink({
           url: "/api/trpc",
+          headers() {
+            if (typeof window === "undefined") return {};
+            const token = localStorage.getItem("auth_token");
+            return token ? { authorization: `Bearer ${token}` } : {};
+          },
         }),
       ],
-    })
-  );
+    });
+  }, []);
 
   return (
-    <trpc.Provider client={trpcClient} queryClient={queryClient}>
-      <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={queryClient}>
+      <trpc.Provider client={trpcClient} queryClient={queryClient}>
         {children}
-      </QueryClientProvider>
-    </trpc.Provider>
+      </trpc.Provider>
+    </QueryClientProvider>
+  );
+}
+
+export default function Providers({ children }: { children: ReactNode }) {
+  return (
+    <TRPCProvider>
+      {children}
+    </TRPCProvider>
   );
 }

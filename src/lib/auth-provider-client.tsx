@@ -87,6 +87,7 @@ export function AuthProviderClient({ children }: AuthProviderClientProps) {
     setUser(newUser);
     localStorage.setItem(TOKEN_KEY, newToken);
     localStorage.setItem(USER_KEY, JSON.stringify(newUser));
+    // Cached queries will naturally refetch on next mount or navigation
   };
 
   const clearAuthState = () => {
@@ -99,11 +100,98 @@ export function AuthProviderClient({ children }: AuthProviderClientProps) {
   const login = async (email: string, password: string) => {
     const result = await loginMutation.mutateAsync({ email, password });
     saveAuthState(result.token, result.user);
+
+    // Migrate anonymous sessions if any exist
+    try {
+      // Get anonymous ID directly via HTTP request since we can't use tRPC hooks here
+      const anonResponse = await fetch('/api/trpc/auth.getAnonymousId', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (anonResponse.ok) {
+        const anonData = await anonResponse.json();
+        const anonId = anonData.result.data.anonId;
+
+        if (anonId) {
+          // Migrate sessions via direct HTTP request
+          await fetch('/api/trpc/auth.migrateAnonymousSessions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${result.token}`,
+            },
+            body: JSON.stringify({
+              anonId,
+              token: result.token
+            }),
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Failed to migrate anonymous sessions:', error);
+    }
   };
 
   const register = async (email: string, password: string, name: string) => {
     const result = await registerMutation.mutateAsync({ email, password, name });
     saveAuthState(result.token, result.user);
+
+    // Migrate anonymous sessions if any exist
+    try {
+      // Get anonymous ID directly via HTTP request since we can't use tRPC hooks here
+      const anonResponse = await fetch('/api/trpc/auth.getAnonymousId', {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (anonResponse.ok) {
+        const anonData = await anonResponse.json();
+        const anonId = anonData.result.data.anonId;
+
+        if (anonId) {
+          // Migrate sessions via direct HTTP request
+          await fetch('/api/trpc/auth.migrateAnonymousSessions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${result.token}`,
+            },
+            body: JSON.stringify({
+              anonId,
+              token: result.token
+            }),
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Failed to migrate anonymous sessions:', error);
+    }
+  };
+
+  const clearAllUserData = () => {
+    // Clear auth state from localStorage
+    setToken(null);
+    setUser(null);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    
+    // Clear all localStorage items (in case there are other user-specific items)
+    try {
+      localStorage.clear();
+    } catch {}
+    
+    // Clear sessionStorage as well
+    try {
+      sessionStorage.clear();
+    } catch {}
+    
+    // Best-effort: Ask browser to expire anon_id cookie (httpOnly cookie may be managed server-side)
+    document.cookie = 'anon_id=; Max-Age=0; path=/; SameSite=Lax';
   };
 
   const handleLogout = async () => {
@@ -114,7 +202,10 @@ export function AuthProviderClient({ children }: AuthProviderClientProps) {
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
-      clearAuthState();
+      clearAllUserData();
+      
+      // Force refresh the entire application to reset all state
+      window.location.href = '/';
     }
   };
 

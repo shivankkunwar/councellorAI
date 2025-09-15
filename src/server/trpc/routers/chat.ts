@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { router, publicProcedure } from "../trpc";
 import { chatSessions, messages } from "../../db/schema";
-import { eq, and, desc, asc, count } from "drizzle-orm";
+import { eq, and, desc, asc, count, isNull } from "drizzle-orm";
 import { getAssistantReply } from "../../ai/openrouter";
 
 // Helper function to extract a meaningful title from the user's first message
@@ -85,11 +85,24 @@ export const chatRouter = router({
       title: z.string().min(1).optional()
     }).optional())
     .mutation(async ({ ctx, input }) => {
-      const [session] = await ctx.db.insert(chatSessions).values({
+      // Use userId if authenticated, otherwise use anonId
+      const sessionData: {
+        title: string;
+        lastMessageAt: Date;
+        userId?: string;
+        anonId?: string;
+      } = {
         title: input?.title ?? "New Conversation",
-        anonId: ctx.anonId,
         lastMessageAt: new Date(),
-      }).returning({
+      };
+
+      if (ctx.user) {
+        sessionData.userId = ctx.user.userId;
+      } else {
+        sessionData.anonId = ctx.anonId;
+      }
+
+      const [session] = await ctx.db.insert(chatSessions).values(sessionData).returning({
         id: chatSessions.id,
         title: chatSessions.title,
         createdAt: chatSessions.createdAt,
@@ -108,11 +121,16 @@ export const chatRouter = router({
       const limit = input?.limit ?? 20;
       const offset = input?.offset ?? 0;
 
+      // Build where clause based on authentication status
+      const whereClause = ctx.user 
+        ? eq(chatSessions.userId, ctx.user.userId)
+        : and(eq(chatSessions.anonId, ctx.anonId), isNull(chatSessions.userId));
+
       // Get total count first
       const totalResult = await ctx.db
         .select({ value: count() })
         .from(chatSessions)
-        .where(eq(chatSessions.anonId, ctx.anonId));
+        .where(whereClause);
 
       const total = Number(totalResult[0]?.value ?? 0);
 
@@ -126,7 +144,7 @@ export const chatRouter = router({
           messageCount: chatSessions.id, // We'll count messages separately
         })
         .from(chatSessions)
-        .where(eq(chatSessions.anonId, ctx.anonId))
+        .where(whereClause)
         .orderBy(desc(chatSessions.lastMessageAt))
         .limit(limit)
         .offset(offset);
@@ -162,14 +180,23 @@ export const chatRouter = router({
       limit: z.number().min(1).max(200).default(200)
     }))
     .query(async ({ ctx, input }) => {
+      // Build where clause based on authentication status to verify session ownership
+      const sessionWhereClause = ctx.user 
+        ? and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.userId, ctx.user.userId)
+          )
+        : and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.anonId, ctx.anonId),
+            isNull(chatSessions.userId)
+          );
+
       // First verify the session belongs to this user
       const [session] = await ctx.db
         .select()
         .from(chatSessions)
-        .where(and(
-          eq(chatSessions.id, input.sessionId),
-          eq(chatSessions.anonId, ctx.anonId)
-        ));
+        .where(sessionWhereClause);
 
       if (!session) {
         throw new Error("Session not found or access denied");
@@ -197,14 +224,23 @@ export const chatRouter = router({
       content: z.string().min(1).max(2000)
     }))
     .mutation(async ({ ctx, input }) => {
+      // Build where clause based on authentication status to verify session ownership
+      const sessionWhereClause = ctx.user 
+        ? and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.userId, ctx.user.userId)
+          )
+        : and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.anonId, ctx.anonId),
+            isNull(chatSessions.userId)
+          );
+
       // Verify session ownership
       const [session] = await ctx.db
         .select()
         .from(chatSessions)
-        .where(and(
-          eq(chatSessions.id, input.sessionId),
-          eq(chatSessions.anonId, ctx.anonId)
-        ));
+        .where(sessionWhereClause);
 
       if (!session) {
         throw new Error("Session not found or access denied");
@@ -273,14 +309,23 @@ Please start with a friendly introduction like "Hello! I'm your AI Career Counse
       title: z.string().min(1).max(100)
     }))
     .mutation(async ({ ctx, input }) => {
+      // Build where clause based on authentication status to verify session ownership
+      const sessionWhereClause = ctx.user 
+        ? and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.userId, ctx.user.userId)
+          )
+        : and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.anonId, ctx.anonId),
+            isNull(chatSessions.userId)
+          );
+
       // Verify session ownership
       const [session] = await ctx.db
         .select()
         .from(chatSessions)
-        .where(and(
-          eq(chatSessions.id, input.sessionId),
-          eq(chatSessions.anonId, ctx.anonId)
-        ));
+        .where(sessionWhereClause);
 
       if (!session) {
         throw new Error("Session not found or access denied");
@@ -303,14 +348,23 @@ Please start with a friendly introduction like "Hello! I'm your AI Career Counse
       sessionId: z.string().uuid()
     }))
     .mutation(async ({ ctx, input }) => {
+      // Build where clause based on authentication status to verify session ownership
+      const sessionWhereClause = ctx.user 
+        ? and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.userId, ctx.user.userId)
+          )
+        : and(
+            eq(chatSessions.id, input.sessionId),
+            eq(chatSessions.anonId, ctx.anonId),
+            isNull(chatSessions.userId)
+          );
+
       // Verify session ownership
       const [session] = await ctx.db
         .select()
         .from(chatSessions)
-        .where(and(
-          eq(chatSessions.id, input.sessionId),
-          eq(chatSessions.anonId, ctx.anonId)
-        ));
+        .where(sessionWhereClause);
 
       if (!session) {
         throw new Error("Session not found or access denied");

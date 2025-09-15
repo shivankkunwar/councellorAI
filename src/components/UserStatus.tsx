@@ -1,6 +1,6 @@
 "use client";
 
-import { User, LogIn, UserPlus, Shield, Info, LogOut } from "lucide-react";
+import { User, LogIn, UserPlus, Info, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

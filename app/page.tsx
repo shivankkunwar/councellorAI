@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+// Runtime rendering flags are defined in layout.tsx
+
+import { useState, useEffect, useMemo, Suspense } from "react";
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { AppShell } from "@/components/AppShell";
 import { Sidebar } from "@/components/Sidebar";
@@ -28,6 +30,8 @@ function HomeContent() {
   }>>([]);
   const [sessionsLimit, setSessionsLimit] = useState(20);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [awaitingAssistant, setAwaitingAssistant] = useState(false);
+  const [awaitingSessionId, setAwaitingSessionId] = useState<string | null>(null);
 
   // Always call useAuth but handle SSR gracefully
   const { user, token, isAuthenticated, logout } = useAuth();
@@ -97,6 +101,18 @@ function HomeContent() {
   const renameSessionMutation = trpc.chat.renameSession.useMutation();
   const deleteSessionMutation = trpc.chat.deleteSession.useMutation();
 
+  // Clear typing indicator when sendMessage completes (success or error)
+  useEffect(() => {
+    if (sendMessageMutation.isSuccess || sendMessageMutation.isError) {
+      // Give a small delay to allow the server response to be processed first
+      const timer = setTimeout(() => {
+        setAwaitingAssistant(false);
+        setAwaitingSessionId(null);
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [sendMessageMutation.isSuccess, sendMessageMutation.isError]);
+
   const sessions = (sessionsData?.items || [])
     .filter((s: { messageCount?: number }) => ((s?.messageCount ?? 0) > 0))
     .map(session => ({
@@ -107,10 +123,13 @@ function HomeContent() {
 
   const totalSessions = sessionsData?.total ?? 0;
   const hasMoreSessions = sessionsData?.hasMore ?? false;
-  const serverMessages = messagesData?.items?.filter((msg): msg is typeof msg & { role: "user" | "assistant" } => msg.role !== "system").map(msg => ({
-    ...msg,
-    createdAt: new Date(msg.createdAt),
-  })) || [];
+  const serverMessages = useMemo(() =>
+    messagesData?.items?.filter((msg): msg is typeof msg & { role: "user" | "assistant" } => msg.role !== "system").map(msg => ({
+      ...msg,
+      createdAt: new Date(msg.createdAt),
+    })) || [],
+    [messagesData?.items]
+  );
 
   const currentMessages = [
     ...serverMessages,
@@ -118,19 +137,51 @@ function HomeContent() {
   ].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
   const activeSession = sessions.find(s => s.id === activeSessionId);
-  const isReplying = sendMessageMutation.isPending;
+  const isSending = sendMessageMutation.isPending;
+  const isReplying = isSending || (awaitingAssistant && activeSessionId === awaitingSessionId);
+
+  // Keep typing indicator visible until the first assistant message arrives
+  useEffect(() => {
+    if (!awaitingAssistant) return;
+    if (!activeSessionId || activeSessionId !== awaitingSessionId) return;
+
+    const lastAssistant = [...serverMessages].reverse().find((m) => m.role === "assistant");
+    if (lastAssistant) {
+      // Clear typing indicator when we receive an assistant message for this session
+      setAwaitingAssistant(false);
+      setAwaitingSessionId(null);
+    }
+  }, [serverMessages, awaitingAssistant, activeSessionId, awaitingSessionId]);
+
+  // Fallback: Clear typing indicator after 30 seconds to prevent infinite loading
+  useEffect(() => {
+    if (!awaitingAssistant) return;
+
+    const timeout = setTimeout(() => {
+      console.warn("Typing indicator timeout - clearing after 30 seconds");
+      setAwaitingAssistant(false);
+      setAwaitingSessionId(null);
+    }, 30000); // 30 second timeout
+
+    return () => clearTimeout(timeout);
+  }, [awaitingAssistant]);
 
   // Reset to a fresh state without creating a session
   const handleNewChat = () => {
     setActiveSessionId(null);
     setLocalMessages([]);
     setSessionsLimit(20);
+    setAwaitingAssistant(false);
+    setAwaitingSessionId(null);
   };
 
   // Handle selecting a session
   const handleSelectSession = (sessionId: string) => {
     setActiveSessionId(sessionId);
     setLocalMessages([]);
+    // Always clear typing indicator when switching sessions
+    setAwaitingAssistant(false);
+    setAwaitingSessionId(null);
   };
 
   const handleDeleteSession = async (sessionId: string) => {
@@ -173,6 +224,26 @@ function HomeContent() {
     }
   }, [sessionsData]);
 
+  // When auth status changes, reset view and refetch sessions for the current identity
+  useEffect(() => {
+    // Clear current view to avoid showing previous user's/guest's sessions
+    setActiveSessionId(null);
+    setLocalMessages([]);
+    setSessionsLimit(20);
+    setAwaitingAssistant(false);
+    setAwaitingSessionId(null);
+    // Refetch the sessions list for the new auth state
+    utils.chat.listSessions.invalidate();
+  }, [isAuthenticated, utils.chat.listSessions]);
+
+  // Clear typing indicator when switching sessions
+  useEffect(() => {
+    if (awaitingAssistant && awaitingSessionId && activeSessionId !== awaitingSessionId) {
+      setAwaitingAssistant(false);
+      setAwaitingSessionId(null);
+    }
+  }, [activeSessionId, awaitingAssistant, awaitingSessionId]);
+
   const handleSendMessage = async (content: string) => {
     if (isReplying) return;
     if (!isAuthenticated) {
@@ -197,6 +268,8 @@ function HomeContent() {
       createdAt: new Date(),
     };
     setLocalMessages((prev) => [...prev, userMessage]);
+    setAwaitingAssistant(true);
+    setAwaitingSessionId(currentSessionId as string);
 
     try {
       let finalSessionId = currentSessionId;
@@ -208,6 +281,8 @@ function HomeContent() {
           prev.map((m) => (m.sessionId === currentSessionId ? { ...m, sessionId: finalSessionId! } : m))
         );
         setActiveSessionId(finalSessionId);
+        // Update awaiting session id from temp to final id
+        setAwaitingSessionId(finalSessionId);
       }
 
       await sendMessageMutation.mutateAsync({ sessionId: finalSessionId as string, content });
@@ -216,13 +291,12 @@ function HomeContent() {
     } catch (error) {
       console.error("Failed to send message:", error);
       setLocalMessages((prev) => prev.filter((m) => m.id !== userMessage.id));
+      // Clear typing indicator immediately on error
+      setAwaitingAssistant(false);
+      setAwaitingSessionId(null);
     }
   };
 
-  // Authentication handlers
-  const handleAuthSuccess = () => {
-    setShowAuthModal(false);
-  };
 
   const handleLoginClick = () => {
     setShowAuthModal(true);
@@ -303,7 +377,7 @@ function HomeContent() {
             } : undefined}
           />
           <Transcript messages={currentMessages} isHistoryLoading={isHistoryLoading} isReplying={isReplying} />
-          <Composer key={activeSessionId || "new"} onSend={handleSendMessage} disabled={isReplying} />
+          <Composer key={activeSessionId || "new"} onSend={handleSendMessage} disabled={isSending} />
         </div>
       ) : (
         <div className="grid h-full grid-rows-[1fr_auto]">
@@ -347,7 +421,7 @@ function HomeContent() {
               All conversations are private and stored securely
             </p>
           </div>
-          <Composer key="new" onSend={handleSendMessage} disabled={false} />
+          <Composer key="new" onSend={handleSendMessage} disabled={isSending} />
         </div>
       )}
 
@@ -355,7 +429,6 @@ function HomeContent() {
       <AuthModal
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
-        onAuthSuccess={handleAuthSuccess}
       />
     </AppShell>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, ReactNode } from 'react';
+import React, { ReactNode } from 'react';
 import { AuthProviderClient, useAuth as useAuthClient } from './auth-provider-client';
 
 interface User {
@@ -22,18 +22,6 @@ interface AuthContextType {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [mounted, setMounted] = useState(false);
-
-  // Mark as mounted on client side
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // Only render children when mounted (client-side)
-  if (!mounted) {
-    return <>{children}</>;
-  }
-
   return (
     <AuthProviderClient>
       {children}
