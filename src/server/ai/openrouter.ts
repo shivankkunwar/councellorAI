@@ -4,7 +4,7 @@ export async function getAssistantReply(sessionId: string, userContent: string):
       method: "POST",
       headers: {
         "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        "HTTP-Referer": "https://career-counselor-chat.vercel.app", 
+        "HTTP-Referer": "https://councellor-ai.vercel.app/", 
         "X-Title": "Career Counselor Chat",
         "Content-Type": "application/json",
       },

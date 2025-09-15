@@ -9,7 +9,7 @@ import { AuthProvider } from "@/lib/auth-context";
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
 export const revalidate = 0;
-
+import { Analytics } from '@vercel/analytics/next';
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
@@ -45,6 +45,7 @@ export default function RootLayout({
             </Providers>
           </ToastProvider>
         </ThemeProvider>
+        <Analytics/>
       </body>
     </html>
   );
